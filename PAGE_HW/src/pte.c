@@ -21,8 +21,8 @@ sf_va_t sf_va_page_offset(sf_va_t va)
 /* Return the page-aligned base address by clearing the page offset bits. */
 sf_va_t sf_va_page_base(sf_va_t va)
 {
-    (void)va;
-    return 0;
+    sf_va_t mask = ~((1ULL << SF_PAGE_SHIFT) - 1);
+    return va & mask;
 }
 
 /* Return the size of virtual address space covered by one entry at the given
