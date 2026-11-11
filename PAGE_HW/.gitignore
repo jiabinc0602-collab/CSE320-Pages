@@ -7,3 +7,5 @@ trace.tmp
 *.o
 ptsim
 *-handin.tar
+
+context.txt

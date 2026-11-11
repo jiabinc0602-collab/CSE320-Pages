@@ -6,9 +6,9 @@
  */
 size_t sf_va_vpn(sf_va_t va, unsigned level)
 {
-    (void)va;
-    (void)level;
-    return 0;
+    size_t mask = (1 << SF_PT_INDEX_BITS) - 1;
+    size_t shift = SF_PAGE_SHIFT + level * SF_PT_INDEX_BITS;
+    return (va >> shift) & mask;
 }
 
 /* Return the byte offset within a page (low 12 bits of the virtual address). */
