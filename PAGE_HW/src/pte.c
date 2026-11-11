@@ -14,8 +14,8 @@ size_t sf_va_vpn(sf_va_t va, unsigned level)
 /* Return the byte offset within a page (low 12 bits of the virtual address). */
 sf_va_t sf_va_page_offset(sf_va_t va)
 {
-    (void)va;
-    return 0;
+    sf_va_t mask = (1 << SF_PAGE_SHIFT) - 1;
+    return va & mask;
 }
 
 /* Return the page-aligned base address by clearing the page offset bits. */
