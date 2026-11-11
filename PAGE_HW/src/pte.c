@@ -30,8 +30,7 @@ sf_va_t sf_va_page_base(sf_va_t va)
  */
 sf_va_t sf_va_level_span(unsigned level)
 {
-    (void)level;
-    return 0;
+    sf_va_t bytes = ()
 }
 
 /* Compute the byte offset in vm->data of a PTE within a page table frame.
