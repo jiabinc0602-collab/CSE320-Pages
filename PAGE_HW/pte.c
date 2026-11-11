@@ -60,8 +60,8 @@ sf_frame_t sf_pte_frame(sf_pte_t pte)
 /* Extract the flag bits (lower SF_PTE_FRAME_SHIFT bits) from a PTE. */
 uint64_t sf_pte_flags(sf_pte_t pte)
 {
-    (void)pte;
-    return 0;
+    uint64_t flags = (uint64_t)(pte & SF_PTE_FLAGS_MASK);
+    return flags;
 }
 
 /* Extract only the R/W/X permission bits from a PTE (does not include V bit). */
