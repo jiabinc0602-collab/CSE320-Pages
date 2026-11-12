@@ -9,7 +9,9 @@ void sf_frame_allocator_init(sf_frame_allocator_t *allocator)
 {
     // TODO: Initialize metadata so every frame, including frame 0, is free.
     // Reset any previous ownership state.
-    (void)allocator;
+    for(size_t i = 0; i < SF_NUM_FRAME; i++){
+        allocator->state[i] = 0;
+    }
 }
 
 bool sf_frame_allocator_alloc(
@@ -18,18 +20,27 @@ bool sf_frame_allocator_alloc(
 {
     // TODO: Allocate the lowest free frame, write its ID to *out_frame, and return true.
     // If none is free, return false without changing state or *out_frame.
-    (void)allocator;
-    (void)out_frame;
-    return false;
+    for(size_t i = 0; i < SF_NUM_FRAME; i++){
+        if(allocator->state[i] == 0){
+            // if we found a free frame
+            *out_frame = i;
+            allocator->state[i] = 1;
+            return 1;
+        }
+    }
+    return 0;
 }
 
 bool sf_frame_allocator_free(sf_frame_allocator_t *allocator, sf_frame_t frame)
 {
     // TODO: Mark an allocated frame free and return true.
     // For an invalid or already-free frame, return false without changes.
-    (void)allocator;
-    (void)frame;
-    return false;
+    if(frame > SF_NUM_FRAME || allocator->state[frame] == 0){
+        // if frame is already free or invalid frame id
+        return 0;
+    }
+    allocator->state[frame] = 0;
+    return 1;
 }
 
 bool sf_frame_allocator_is_allocated(
