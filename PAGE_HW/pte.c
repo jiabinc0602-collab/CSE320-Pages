@@ -60,22 +60,19 @@ sf_frame_t sf_pte_frame(sf_pte_t pte)
 /* Extract the flag bits (lower SF_PTE_FRAME_SHIFT bits) from a PTE. */
 uint64_t sf_pte_flags(sf_pte_t pte)
 {
-    uint64_t flags = (uint64_t)(pte & SF_PTE_FLAGS_MASK);
-    return flags;
+    return pte & SF_PTE_FLAGS_MASK;
 }
 
 /* Extract only the R/W/X permission bits from a PTE (does not include V bit). */
 uint64_t sf_pte_permissions(sf_pte_t pte)
 {
-    (void)pte;
-    return 0;
+    return pte & SF_PTE_PERM_MASK;
 }
 
 /* Return true if the PTE has the Valid bit (SF_PTE_V) set. */
 bool sf_pte_is_present(sf_pte_t pte)
 {
-    (void)pte;
-    return false;
+    return pte & SF_PTE_V;
 }
 
 /* Validate a permission bitset:
@@ -85,8 +82,15 @@ bool sf_pte_is_present(sf_pte_t pte)
  */
 bool sf_permissions_valid(uint64_t permissions)
 {
-    (void)permissions;
-    return false;
+    if ((permissions & SF_PTE_W) && !(permissions & SF_PTE_R)){
+        // if W is present but not R
+        return 0;
+    } else if (permissions & ~SF_PTE_PERM_MASK){
+        // if perms contains bits outside of perm mask
+        return 0;
+    }
+    // else it's valid
+    return 1;
 }
 
 /* Map the access enum to the corresponding permission bit (R/W/X).
