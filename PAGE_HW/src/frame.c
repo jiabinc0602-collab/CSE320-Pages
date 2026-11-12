@@ -25,22 +25,22 @@ bool sf_frame_allocator_alloc(
             // if we found a free frame
             *out_frame = i;
             allocator->state[i] = 1;
-            return 1;
+            return true;
         }
     }
-    return 0;
+    return false;
 }
 
 bool sf_frame_allocator_free(sf_frame_allocator_t *allocator, sf_frame_t frame)
 {
     // TODO: Mark an allocated frame free and return true.
     // For an invalid or already-free frame, return false without changes.
-    if(frame > SF_NUM_FRAME || allocator->state[frame] == 0){
+    if(frame >= SF_NUM_FRAME || allocator->state[frame] == 0){
         // if frame is already free or invalid frame id
-        return 0;
+        return false;
     }
     allocator->state[frame] = 0;
-    return 1;
+    return true;
 }
 
 bool sf_frame_allocator_is_allocated(
@@ -49,9 +49,10 @@ bool sf_frame_allocator_is_allocated(
 {
     // TODO: Return true if the frame is allocated, or false if free or invalid.
     // Do not change state.
-    (void)allocator;
-    (void)frame;
-    return false;
+    if(frame >= SF_NUM_FRAME || allocator->state[frame] == 0){
+        return false;
+    }
+    return true;
 }
 
 bool sf_frame_allocator_find_free_run(
@@ -63,8 +64,20 @@ bool sf_frame_allocator_find_free_run(
     // Write it to *out_first and return true, without allocating the frames.
     // For zero, oversized, or unsatisfiable requests, return false.
     // Leave *out_first unchanged on failure; never change allocator state.
-    (void)allocator;
-    (void)frame_count;
-    (void)out_first;
+    if(frame_count == 0 || frame_count > SF_NUM_FRAME){
+        return false;
+    }
+    size_t count = 0;
+    for(size_t i = 0; i < SF_NUM_FRAME; i++){
+        if(allocator->state[i] == 0){
+            count++;
+        } else {
+            count = 0;
+        }
+        if(count == frame_count){
+            *out_first = i - frame_count + 1;
+            return true;
+        }
+    }
     return false;
 }
