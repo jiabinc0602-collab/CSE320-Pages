@@ -128,11 +128,33 @@ sf_vm_result_t sf_vm_map_page(
 )
 {
     // TODO: Map an aligned virtual page to an allocated frame with valid permissions.
-    (void)vm;
-    (void)va;
-    (void)frame;
-    (void)permissions;
-    return SF_VM_INVALID_ADDRESS;
+    if((va % SF_PAGE_SIZE != 0) || (va >= SF_VA_LIMIT || va < SF_USER_VA_BASE)){
+        // if va is not page aligned or out of range
+        return SF_VM_INVALID_ADDRESS;
+    } else if (!sf_frame_allocator_is_allocated(&vm->frames, frame)){
+        // invalid physical frame
+        return SF_VM_INVALID_ADDRESS;
+    } else if(!sf_permissions_valid(permissions)){
+        return SF_VM_PROTECTION_FAULT;
+    }
+
+    sf_pa_t pte_pa;
+    sf_vm_result_t result = sf_vm_walk(vm, va, true, &pte_pa);
+
+    if(result != SF_VM_OK){
+        return result;
+    }
+
+    sf_pte_t pte = sf_vm_read_pte(vm, pte_pa);
+
+    if(sf_pte_is_present(pte)){
+        return SF_VM_ALREADY_MAPPED;
+    }
+
+    sf_pte_t new_pte = sf_pte_make(frame, permissions | SF_PTE_V);
+    sf_vm_write_pte(vm, pte_pa, new_pte);
+    
+    return SF_VM_OK;
 }
 
 
