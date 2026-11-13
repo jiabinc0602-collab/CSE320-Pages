@@ -164,11 +164,42 @@ sf_vm_result_t sf_vm_lookup_page(
 {
     // TODO: Find a valid present leaf and return its frame and permissions.
     // Do not allocate, consult the TLB, or check a particular access kind.
-    (void)vm;
-    (void)va;
-    (void)out_frame;
-    (void)out_permissions;
-    return SF_VM_INVALID_ADDRESS;
+    sf_pa_t pte_pa;
+    sf_vm_result_t result = sf_vm_walk(vm, va, false, &pte_pa);
+
+    if(result != SF_VM_OK){
+        return result;
+    }
+
+    sf_pte_t pte = sf_vm_read_pte(vm, pte_pa);
+
+    if(!sf_pte_is_present(pte)){
+        return SF_VM_PAGE_FAULT;
+    }
+
+    uint64_t permissions = sf_pte_permissions(pte);
+    sf_frame_t frame = sf_pte_frame(pte);
+    uint64_t flags = sf_pte_flags(pte);
+    uint64_t allowed_flags = SF_PTE_V | SF_PTE_PERMISSIONS;
+    sf_frame_t level0_frame = pte_pa / SF_PAGE_SIZE;
+    sf_frame_t root_frame = vm->root_frame;
+    sf_pa_t root_pte_pa = sf_pte_address(vm->root_frame, sf_va_vpn(va, 2));
+    sf_pte_t root_pte = sf_vm_read_pte(vm, root_pte_pa);
+    sf_frame_t level1_frame = sf_pte_frame(root_pte);
+
+    if(!sf_permissions_valid(permissions) || 
+    !sf_frame_allocator_is_allocated(&vm->frames, frame) || 
+((flags & ~allowed_flags) != 0)){
+        return SF_VM_INVALID_ADDRESS;
+    } else if(frame == root_frame || 
+        frame == level1_frame || 
+        frame == level0_frame){
+        return SF_VM_INVALID_ADDRESS;
+    }
+
+    *out_frame = frame;
+    *out_permissions = permissions;
+    return SF_VM_OK;
 }
 
 sf_vm_result_t sf_vm_translate(
