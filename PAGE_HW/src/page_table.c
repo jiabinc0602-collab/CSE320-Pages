@@ -11,12 +11,116 @@ sf_vm_result_t sf_vm_walk(
      * Preserve existing state and release acquired frames if the walk fails.
      * See vm.h and the README for validation and result guarantees.
      */
+    if(va >= SF_VA_LIMIT || va < SF_USER_VA_BASE){
+       return SF_VM_INVALID_ADDRESS;
+    }
 
-    (void)vm;
-    (void)va;
-    (void)allocate;
-    (void)out_pte_pa;
-    return SF_VM_INVALID_ADDRESS;
+    // track frames in case of rollback
+    sf_frame_t new_frames[3];
+    size_t new_count = 0;
+    sf_pa_t modified_ptes[2];
+    size_t modified_count = 0;
+    bool created_root = false;
+
+    sf_vm_result_t result = SF_VM_OK;
+
+    // missing root
+    if(vm->root_frame == SF_INVALID_FRAME){
+       if(allocate == false){
+           return SF_VM_PAGE_FAULT;
+       } else {
+           sf_frame_t frame;
+           if(!sf_frame_allocator_alloc(&vm->frames, &frame)){
+               return SF_VM_OUT_OF_MEMORY;
+           }
+           // zero out the new frame
+           memset(vm->data + frame * SF_PAGE_SIZE, 0, SF_PAGE_SIZE);
+           vm->root_frame = frame;
+           created_root = true;
+           new_frames[new_count++] = frame;
+       }
+    }
+    // root frame validation
+    if (vm->root_frame >= SF_NUM_FRAME || !sf_frame_allocator_is_allocated(&vm->frames, vm->root_frame)) {
+        result = SF_VM_INVALID_ADDRESS;
+        goto rollback;
+    }
+
+    sf_frame_t current_frame = vm->root_frame;
+    for(int lvl = 2; lvl >= 1; lvl--){
+        //pte offset
+        sf_pa_t pte_pa = current_frame * SF_PAGE_SIZE + sf_va_index(va, lvl) * sizeof(sf_pte_t);
+
+        // read pte
+        sf_pte_t pte = sf_vm_read_pte(vm, pte_pa);
+
+        if(sf_pte_is_present(pte)){
+            sf_frame_t frame = sf_pte_frame(pte);
+            
+            // intermediate pte validation
+            if(sf_pte_flags(pte) != SF_PTE_V){
+                result = SF_VM_INVALID_ADDRESS;
+                goto rollback;
+            }
+
+            // frame validation
+            if((frame >= SF_NUM_FRAME) || (!sf_frame_allocator_is_allocated(&vm->frames, frame))){
+                result = SF_VM_INVALID_ADDRESS;
+                goto rollback;
+            }
+
+            // cycle check
+            if (frame == vm->root_frame || frame == current_frame) {
+                result = SF_VM_INVALID_ADDRESS;
+                goto rollback;
+            }
+            current_frame = frame;
+        } else {
+            if(!allocate){
+                result = SF_VM_PAGE_FAULT;
+                goto rollback;
+            }
+
+            sf_frame_t frame;
+            
+            if(!sf_frame_allocator_alloc(&vm->frames, &frame)){
+                result = SF_VM_OUT_OF_MEMORY;
+                goto rollback;
+            }
+
+            // zero out the new frame
+            memset(vm->data + frame * SF_PAGE_SIZE, 0, SF_PAGE_SIZE);
+            
+            sf_pte_t inter = sf_pte_make(frame, SF_PTE_V);
+            sf_vm_write_pte(vm, pte_pa, inter);
+            modified_ptes[modified_count++] = pte_pa;
+            
+            current_frame = frame;
+            new_frames[new_count++] = frame;
+        }
+    }
+
+    sf_pa_t addr = current_frame * SF_PAGE_SIZE + sf_va_index(va, 0) * sizeof(sf_pte_t);
+    *out_pte_pa = addr;
+    return SF_VM_OK;
+
+    rollback:
+        // modified ptes
+        for(size_t i = 0; i < modified_count; i++){
+            sf_vm_write_pte(vm, modified_ptes[i], 0);
+        }
+
+        // allocated frames
+        for(size_t i = 0; i < new_count; i++){
+            sf_frame_allocator_free(&vm->frames, new_frames[i]);
+        }
+
+        // root
+        if(created_root) {
+            vm->root_frame = SF_INVALID_FRAME;
+        }
+
+        return result;
 }
 
 sf_vm_result_t sf_vm_map_page(
