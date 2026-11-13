@@ -32,15 +32,23 @@ void sf_tlb_insert(sf_tlb_t *tlb, sf_va_t va, sf_frame_t frame,
                    uint64_t permissions)
 {
     // TODO: Cache the page's frame and permissions, replacing its indexed slot.
-    (void)tlb;
-    (void)va;
-    (void)frame;
-    (void)permissions;
+    uint64_t vpn = sf_tlb_vpn(va);
+    size_t index = sf_tlb_index(va);
+
+    tlb->entries[index].vpn = vpn;
+    tlb->entries[index].frame = frame;
+    tlb->entries[index].permissions = permissions;
+    tlb->entries[index].valid = true;
 }
 
 void sf_tlb_invalidate(sf_tlb_t *tlb, sf_va_t va)
 {
     // TODO: Invalidate the indexed entry only if its tag matches this page.
-    (void)tlb;
-    (void)va;
+    size_t index = sf_tlb_index(va);
+    uint64_t vpn = sf_tlb_vpn(va);
+
+    if(tlb->entries[index].valid == false || tlb->entries[index].vpn != vpn){
+        return;
+    }
+    tlb->entries[index].valid = false;
 }
