@@ -247,10 +247,34 @@ sf_vm_result_t sf_vm_resolve(
 sf_vm_result_t sf_vm_protect_page(sf_vm_t *vm, sf_va_t va, uint64_t permissions)
 {
     // TODO: Change leaf permissions, preserve its frame and data, and invalidate its TLB entry.
-    (void)vm;
-    (void)va;
-    (void)permissions;
-    return SF_VM_INVALID_ADDRESS;
+    if((va % SF_PAGE_SIZE != 0) || (va >= SF_VA_LIMIT || va < SF_USER_VA_BASE)){
+        // if va is not page aligned or out of range
+        return SF_VM_INVALID_ADDRESS;
+    } else if(!sf_permissions_valid(permissions)){
+        return SF_VM_PROTECTION_FAULT;
+    }
+
+    sf_pa_t pte_pa;
+    sf_vm_result_t result = sf_vm_walk(vm, va, false, &pte_pa);
+    
+    if(result != SF_VM_OK){
+        return result;
+    }
+    sf_frame_t frame;
+    uint64_t old_permissions;
+
+    sf_vm_result_t vm_result = sf_vm_lookup_page(vm, va, &frame, &old_permissions);
+    if(vm_result != SF_VM_OK){
+        return vm_result;
+    }
+
+    sf_pte_t new_pte = sf_pte_make(frame, permissions | SF_PTE_V);
+
+    sf_vm_write_pte(vm, pte_pa, new_pte);
+
+    sf_tlb_invalidate(&vm->tlb, va/SF_PAGE_SIZE);
+
+    return SF_VM_OK;
 }
 
 
