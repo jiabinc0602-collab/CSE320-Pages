@@ -189,7 +189,7 @@ sf_vm_result_t sf_vm_lookup_page(
 
     if(!sf_permissions_valid(permissions) || 
     !sf_frame_allocator_is_allocated(&vm->frames, frame) || 
-((flags & ~allowed_flags) != 0)){
+    ((flags & ~allowed_flags) != 0)){
         return SF_VM_INVALID_ADDRESS;
     } else if(frame == root_frame || 
         frame == level1_frame || 
@@ -358,9 +358,85 @@ sf_vm_result_t sf_vm_next_mapped_page(
 )
 {
     // TODO: Find the lowest mapped page in [start, end), skipping absent branches.
-    (void)vm;
-    (void)start;
-    (void)end;
-    (void)out_va;
-    return SF_VM_INVALID_ADDRESS;
+    // range validation
+    if (start < SF_USER_VA_BASE || end > SF_VA_LIMIT ||
+    start > end ||
+    start % SF_PAGE_SIZE != 0 ||
+    end % SF_PAGE_SIZE != 0) {
+        return SF_VM_INVALID_ADDRESS;
+    }
+
+    if (start == end) {
+        return SF_VM_PAGE_FAULT;
+    }
+    
+    if(vm->root_frame == SF_INVALID_FRAME){
+        return SF_VM_PAGE_FAULT;
+    } else if(vm->root_frame >= SF_NUM_FRAME || !sf_frame_allocator_is_allocated(&vm->frames, vm->root_frame)){
+        return SF_VM_INVALID_ADDRESS;
+    }
+
+    sf_va_t va = start;
+
+    while(va < end){
+        sf_pa_t root_pte_pa = sf_pte_address(
+            vm->root_frame, 
+            sf_va_vpn(va, 2));
+        sf_pte_t root_pte = sf_vm_read_pte(vm, root_pte_pa);
+        
+        if(!sf_pte_is_present(root_pte)) {
+            va += SF_PAGE_SIZE;
+            continue;
+        }
+
+        sf_frame_t level1_frame = sf_pte_frame(root_pte);
+        if(
+            (sf_pte_flags(root_pte) != SF_PTE_V) ||
+            (level1_frame >= SF_NUM_FRAME) ||
+            (!sf_frame_allocator_is_allocated(&vm->frames, level1_frame)) ||
+            (level1_frame == vm->root_frame)
+            ){
+                return SF_VM_INVALID_ADDRESS;
+        }
+        sf_pa_t level1_pte_pa = sf_pte_address(level1_frame, sf_va_vpn(va, 1));
+        sf_pte_t level1_pte =  sf_vm_read_pte(vm, level1_pte_pa);
+
+        if(!sf_pte_is_present(level1_pte)) {
+            va += SF_PAGE_SIZE;
+            continue;
+        }
+
+        sf_frame_t level0_frame = sf_pte_frame(level1_pte);
+        if(
+            (sf_pte_flags(level1_pte) != SF_PTE_V) ||
+            (level0_frame >= SF_NUM_FRAME) ||
+            (!sf_frame_allocator_is_allocated(&vm->frames, level0_frame)) ||
+            (level0_frame == vm->root_frame || level0_frame == level1_frame)
+            ){
+                return SF_VM_INVALID_ADDRESS;
+        }
+        sf_pa_t level0_pte_pa = sf_pte_address(level0_frame, sf_va_vpn(va, 0));
+        sf_pte_t level0_pte =  sf_vm_read_pte(vm, level0_pte_pa);
+
+        if(!sf_pte_is_present(level0_pte)) {
+            va += SF_PAGE_SIZE;
+            continue;
+        }
+
+        sf_frame_t frame;
+        uint64_t permissions;
+        sf_vm_result_t result = sf_vm_lookup_page(vm, va, &frame, &permissions);
+        
+        if(result == SF_VM_OK){
+            *out_va = va;
+            return result;
+        } else if(result == SF_VM_PAGE_FAULT){
+            va += SF_PAGE_SIZE;
+            continue;
+        } else{
+            return result;
+        }
+    }
+    return SF_VM_PAGE_FAULT;
 }
+
