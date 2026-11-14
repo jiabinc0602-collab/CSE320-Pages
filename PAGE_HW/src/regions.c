@@ -27,10 +27,41 @@ const sf_vm_region_t *sf_vm_find_region(const sf_vm_t *vm, sf_va_t va)
 bool sf_vm_range_available(sf_vm_t *vm, sf_va_t start, size_t pages)
 {
     // TODO: Check range validity and overlap with reservations or present mappings.
+    if (pages == 0 ||
+    start < SF_USER_VA_BASE ||
+    start >= SF_VA_LIMIT ||
+    start % SF_PAGE_SIZE != 0) {
+        // invalid start
+        return false;
+    }
 
-    (void)vm;
-    (void)start;
-    (void)pages;
+    if (pages > (SF_VA_LIMIT - start) / SF_PAGE_SIZE) {
+        // check if requested size is larger limit
+        return false;
+    }
+    
+    sf_va_t end = start + (sf_va_t)pages * SF_PAGE_SIZE;
+
+    for(int i = 0; i < vm->region_count; i++){
+        sf_va_t region_start = vm->regions[i].start;
+        size_t region_pages = vm->regions[i].pages;
+        sf_va_t region_end = region_start + (sf_va_t)region_pages * SF_PAGE_SIZE;
+        
+        if(start < region_end && end > region_start){
+            return false;
+        }
+    }
+
+    sf_va_t mapped_va;
+
+    sf_vm_result_t result = sf_vm_next_mapped_page(
+        vm, start, end, &mapped_va
+    );
+
+    if(result == SF_VM_PAGE_FAULT){
+        // no mapping
+        return true;
+    }
     return false;
 }
 
