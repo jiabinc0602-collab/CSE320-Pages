@@ -206,12 +206,29 @@ sf_vm_result_t sf_vm_translate(
     sf_vm_t *vm, sf_va_t va, sf_vm_access_t access, sf_pa_t *out_pa
 )
 {
+    uint64_t required = sf_access_permission(access);
+
     // TODO: Translate a virtual address and check the requested access permission.
-    (void)vm;
-    (void)va;
-    (void)access;
-    (void)out_pa;
-    return SF_VM_INVALID_ADDRESS;
+    if(!required){
+        return SF_VM_INVALID_ADDRESS;
+    }
+
+    sf_frame_t frame;
+    uint64_t permissions;
+    sf_vm_result_t result = sf_vm_lookup_page(vm, va, &frame, &permissions);
+
+    if(result != SF_VM_OK){
+        return result;
+    }
+
+    if((permissions & required) == 0){
+        return SF_VM_PROTECTION_FAULT;
+    }
+
+    sf_pa_t addr = frame  * SF_PAGE_SIZE + sf_va_page_offset(va);
+
+    *out_pa = addr;
+    return SF_VM_OK;
 }
 
 sf_vm_result_t sf_vm_resolve(
