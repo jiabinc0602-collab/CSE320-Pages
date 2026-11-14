@@ -12,7 +12,7 @@ const sf_vm_region_t *sf_vm_find_region(const sf_vm_t *vm, sf_va_t va)
 {
     // TODO: Return the reservation containing va, or NULL if none exists.
     
-    for(int i = 0; i < vm->region_count; i++){
+    for(size_t i = 0; i < vm->region_count; i++){
         sf_va_t start = vm->regions[i].start;
         size_t pages = vm->regions[i].pages;
         sf_va_t end = start + (sf_va_t)pages * SF_PAGE_SIZE;
@@ -42,7 +42,7 @@ bool sf_vm_range_available(sf_vm_t *vm, sf_va_t start, size_t pages)
     
     sf_va_t end = start + (sf_va_t)pages * SF_PAGE_SIZE;
 
-    for(int i = 0; i < vm->region_count; i++){
+    for(size_t i = 0; i < vm->region_count; i++){
         sf_va_t region_start = vm->regions[i].start;
         size_t region_pages = vm->regions[i].pages;
         sf_va_t region_end = region_start + (sf_va_t)region_pages * SF_PAGE_SIZE;
@@ -71,11 +71,77 @@ sf_vm_result_t sf_vm_alloc(
 {
     // TODO: Reserve the leftmost fitting range and assign a new allocation ID.
     // Do not allocate physical frames.
-    (void)vm;
-    (void)pages;
-    (void)permissions;
-    (void)out_region;
-    return SF_VM_INVALID_ADDRESS;
+    if (pages > (SF_VA_LIMIT - SF_USER_VA_BASE) / SF_PAGE_SIZE || pages == 0) {
+        // check if requested size is larger limit
+        return SF_VM_INVALID_ADDRESS;
+    } else if(!sf_permissions_valid(permissions)){
+        // checks valid permissions
+        return SF_VM_PROTECTION_FAULT;
+    } else if((vm->region_count >= SF_VM_MAX_REGIONS) || 
+            (vm->next_allocation_id > INT64_MAX)){
+        return SF_VM_OUT_OF_MEMORY;
+    }
+
+    // range of starting and end address
+    sf_va_t candidate = SF_USER_VA_BASE;
+    sf_va_t requested_size = (sf_va_t)pages * SF_PAGE_SIZE;
+
+    sf_va_t va;
+    
+    while(candidate <= SF_VA_LIMIT - requested_size) {
+        sf_va_t end = candidate + requested_size;
+        bool overlap = false;
+        
+        for(size_t i = 0; i < vm->region_count; i++){
+            sf_va_t region_start = vm->regions[i].start;
+            size_t region_pages = vm->regions[i].pages;
+            sf_va_t region_end = region_start + (sf_va_t)region_pages * SF_PAGE_SIZE;
+
+            //reservation overlap
+            if(candidate < region_end && end > region_start){
+                candidate = region_end;
+                overlap = true;
+                break;
+            }
+        }
+
+        if(overlap){
+            continue;
+        }
+
+        sf_vm_result_t result = sf_vm_next_mapped_page(vm, candidate, end, &va);
+        
+        // mapping check
+        if(result == SF_VM_INVALID_ADDRESS){
+            return result;
+        } else if(result == SF_VM_PAGE_FAULT){
+            sf_vm_region_t new_region;
+            new_region.pages = pages;
+            new_region.start = candidate;
+            new_region.permissions = permissions;
+            new_region.id = vm->next_allocation_id;
+            
+            // sorting the region addresses
+            size_t insert_index = 0;
+
+            while (insert_index < vm->region_count &&
+                   vm->regions[insert_index].start < candidate) {
+                insert_index++;
+            }
+
+            for (size_t k = vm->region_count; k > insert_index; k--) {
+                vm->regions[k] = vm->regions[k - 1];
+            }
+
+            vm->regions[insert_index] = new_region;
+            vm->region_count++;
+            vm->next_allocation_id++;
+            *out_region = new_region;
+            return SF_VM_OK;
+        }
+        candidate = va + SF_PAGE_SIZE;
+    }
+    return SF_VM_OUT_OF_MEMORY;
 }
 
 sf_vm_result_t sf_vm_protect(

@@ -49,7 +49,7 @@ sf_vm_result_t sf_vm_walk(
     sf_frame_t current_frame = vm->root_frame;
     for(int lvl = 2; lvl >= 1; lvl--){
         //pte offset
-        sf_pa_t pte_pa = current_frame * SF_PAGE_SIZE + sf_va_index(va, lvl) * sizeof(sf_pte_t);
+        sf_pa_t pte_pa = current_frame * SF_PAGE_SIZE + sf_va_vpn(va, lvl) * sizeof(sf_pte_t);
 
         // read pte
         sf_pte_t pte = sf_vm_read_pte(vm, pte_pa);
@@ -100,7 +100,7 @@ sf_vm_result_t sf_vm_walk(
         }
     }
 
-    sf_pa_t addr = current_frame * SF_PAGE_SIZE + sf_va_index(va, 0) * sizeof(sf_pte_t);
+    sf_pa_t addr = current_frame * SF_PAGE_SIZE + sf_va_vpn(va, 0) * sizeof(sf_pte_t);
     *out_pte_pa = addr;
     return SF_VM_OK;
 
