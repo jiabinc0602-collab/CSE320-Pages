@@ -282,10 +282,74 @@ sf_vm_result_t sf_vm_unmap_page(sf_vm_t *vm, sf_va_t va, sf_frame_t *out_frame)
 {
     // TODO: Remove the leaf, invalidate its TLB entry, and reclaim empty tables.
     // Return the data frame to the caller still allocated.
-    (void)vm;
-    (void)va;
-    (void)out_frame;
-    return SF_VM_INVALID_ADDRESS;
+    if((va % SF_PAGE_SIZE != 0) || (va >= SF_VA_LIMIT || va < SF_USER_VA_BASE)){
+        // if va is not page aligned or out of range
+        return SF_VM_INVALID_ADDRESS;
+    }
+
+    sf_pa_t pte_pa;
+    sf_vm_result_t result = sf_vm_walk(vm, va, false, &pte_pa);
+    
+    if(result != SF_VM_OK){
+        return result;
+    }
+    sf_frame_t frame;
+    uint64_t old_permissions;
+
+    sf_vm_result_t vm_result = sf_vm_lookup_page(vm, va, &frame, &old_permissions);
+    if(vm_result != SF_VM_OK){
+        return vm_result;
+    
+    }
+
+    sf_vm_write_pte(vm, pte_pa, 0);
+
+    sf_frame_t level0_frame = pte_pa / SF_PAGE_SIZE;
+    sf_pa_t root_pte_pa = sf_pte_address(vm->root_frame, sf_va_vpn(va, 2));
+    sf_pte_t root_pte = sf_vm_read_pte(vm, root_pte_pa);
+    sf_frame_t level1_frame = sf_pte_frame(root_pte);
+    sf_pa_t level1_pte_pa = sf_pte_address(level1_frame, sf_va_vpn(va, 1));
+
+    // loop to check whether a table is empty
+    bool empty = true;
+
+    for(size_t i = 0; i < SF_PAGE_SIZE / sizeof(sf_pte_t); i++){
+        sf_pa_t entry_pa = level0_frame * SF_PAGE_SIZE + i * sizeof(sf_pte_t);
+
+        sf_pte_t entry = sf_vm_read_pte(vm, entry_pa);
+        if(entry != 0){
+            empty = false;
+            break;
+        }
+    }
+
+    if(empty){
+        sf_vm_write_pte(vm, level1_pte_pa, 0);
+        sf_frame_allocator_free(&vm->frames, level0_frame);
+        // loop again for level 1 table
+        empty = true;
+        
+        for(size_t i = 0; i < SF_PAGE_SIZE / sizeof(sf_pte_t); i++){
+            sf_pa_t entry_pa = level1_frame * SF_PAGE_SIZE + i * sizeof(sf_pte_t);
+        
+            sf_pte_t entry = sf_vm_read_pte(vm, entry_pa);
+            if(entry != 0){
+                empty = false;
+                break;
+            }
+        }
+    
+        if(empty){
+            sf_vm_write_pte(vm, root_pte_pa, 0);
+            sf_frame_allocator_free(&vm->frames, level1_frame);
+        }
+    }
+
+    sf_tlb_invalidate(&vm->tlb, va/SF_PAGE_SIZE);
+
+    *out_frame = frame;    
+
+    return SF_VM_OK;
 }
 
 
