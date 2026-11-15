@@ -36,7 +36,6 @@ sf_vm_result_t sf_vm_handle_page_fault(
         va = va - (va % SF_PAGE_SIZE);
     }
 
-    uint64_t permissions;
     sf_frame_t frame;
     
     sf_pa_t pa;
