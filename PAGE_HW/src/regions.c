@@ -296,10 +296,10 @@ sf_vm_result_t sf_vm_free(sf_vm_t *vm, uint64_t allocation_id)
         if(unmap_result != SF_VM_OK){
             return unmap_result;
         }
-        sf_vm_result_t free_result = sf_frame_free(vm, frame);
-        
-        if(free_result != SF_VM_OK){
-            return free_result;
+        bool free_result = sf_frame_free(vm, frame);
+
+        if (!free_result) {
+            return SF_VM_INVALID_ADDRESS;
         }
 
         current = mapped_va + SF_PAGE_SIZE;

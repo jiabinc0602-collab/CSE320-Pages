@@ -13,9 +13,9 @@ TARGET := $(BIN_DIR)/sf_vm
 TEST_TARGET := $(BIN_DIR)/sf_vm_tests
 
 SOURCES := $(wildcard src/*.c)
-TEST_SOURCES := $(wildcard tests/*.c) $(filter-out src/main.c,$(SOURCES))
+TEST_SOURCES := $(wildcard test/*.c) $(filter-out src/main.c,$(SOURCES))
 HEADERS := $(wildcard includes/*.h src/*.h)
-TEST_HEADERS := $(wildcard tests/*.h)
+TEST_HEADERS := $(wildcard test/*.h)
 
 CRITERION_CFLAGS := $(shell pkg-config --cflags criterion)
 CRITERION_LIBS := $(shell pkg-config --libs criterion)

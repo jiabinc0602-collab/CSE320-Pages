@@ -8,6 +8,6 @@ trace.tmp
 ptsim
 *-handin.tar
 
-context.txt
+*.txt
 
 bin/*
