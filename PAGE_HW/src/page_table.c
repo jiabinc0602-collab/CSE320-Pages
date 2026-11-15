@@ -19,6 +19,7 @@ sf_vm_result_t sf_vm_walk(
     sf_frame_t new_frames[3];
     size_t new_count = 0;
     sf_pa_t modified_ptes[2];
+    sf_pte_t original_ptes[2];
     size_t modified_count = 0;
     bool created_root = false;
 
@@ -92,8 +93,12 @@ sf_vm_result_t sf_vm_walk(
             memset(vm->data + frame * SF_PAGE_SIZE, 0, SF_PAGE_SIZE);
             
             sf_pte_t inter = sf_pte_make(frame, SF_PTE_V);
+
+            modified_ptes[modified_count] = pte_pa;
+            original_ptes[modified_count] = pte;
+            modified_count++;
+
             sf_vm_write_pte(vm, pte_pa, inter);
-            modified_ptes[modified_count++] = pte_pa;
             
             current_frame = frame;
             new_frames[new_count++] = frame;
@@ -105,9 +110,9 @@ sf_vm_result_t sf_vm_walk(
     return SF_VM_OK;
 
     rollback:
-        // modified ptes
-        for(size_t i = 0; i < modified_count; i++){
-            sf_vm_write_pte(vm, modified_ptes[i], 0);
+        // Restore original PTE values
+        for (size_t i = 0; i < modified_count; i++) {
+            sf_vm_write_pte(vm, modified_ptes[i], original_ptes[i]);
         }
 
         // allocated frames
@@ -384,7 +389,7 @@ sf_vm_result_t sf_vm_unmap_page(sf_vm_t *vm, sf_va_t va, sf_frame_t *out_frame)
                 break;
             }
         }
-        
+
         if (level1_empty) {
             sf_vm_write_pte(vm, root_pte_pa, 0);
             sf_frame_allocator_free(&vm->frames, level1_frame);
