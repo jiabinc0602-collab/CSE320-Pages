@@ -150,10 +150,78 @@ sf_vm_result_t sf_vm_protect(
 {
     // TODO: Update the reservation and its resident pages' permissions together.
     // Reject malformed resident entries before making changes.
-    (void)vm;
-    (void)allocation_id;
-    (void)permissions;
-    return SF_VM_INVALID_ADDRESS;
+    bool matching_region = false;
+    uint64_t region_idx;
+
+    for(size_t i = 0; i < vm->region_count; i++){
+        if(vm->regions[i].id == allocation_id){
+            region_idx = i;
+            matching_region = true;
+            break;
+        }
+    }
+    if(!matching_region){
+        return SF_VM_INVALID_ADDRESS;
+    }
+
+    // validating perms
+    bool perm_valid = sf_permissions_valid(permissions);
+
+    if(!perm_valid){
+        return SF_VM_PROTECTION_FAULT;
+    }
+
+
+    // inspect mappings
+    sf_vm_region_t *region = &vm->regions[region_idx];
+
+    sf_va_t start = region->start;
+    sf_va_t end = start + (sf_va_t)region->pages * SF_PAGE_SIZE;
+
+    sf_va_t mapped_va;
+
+    while(start < end){
+        sf_vm_result_t result = sf_vm_next_mapped_page(vm, start, end, &mapped_va);
+
+        // mapping check
+        if(result == SF_VM_PAGE_FAULT){
+            break;
+        } else if(result != SF_VM_OK){
+            return result;
+        }
+
+        sf_frame_t frame;
+        uint64_t old_permissions;
+        sf_vm_result_t page_result = sf_vm_lookup_page(vm, mapped_va, &frame, &old_permissions);
+        
+        if(page_result != SF_VM_OK){
+            return page_result;
+        }
+
+        start = mapped_va + SF_PAGE_SIZE;
+    }
+
+    sf_va_t current = region->start;
+
+    while(current < end){
+        sf_vm_result_t result = sf_vm_next_mapped_page(vm, current, end, &mapped_va);
+
+        if(result == SF_VM_PAGE_FAULT){
+            break;
+        } else if(result != SF_VM_OK){
+            return result;
+        }
+
+        sf_vm_result_t protect_result = sf_vm_protect_page(vm, mapped_va, permissions);
+        
+        if(protect_result != SF_VM_OK){
+            return protect_result;
+        }
+        current = mapped_va + SF_PAGE_SIZE;
+    }
+
+    region->permissions = permissions;
+    return SF_VM_OK;
 }
 
 sf_vm_result_t sf_vm_free(sf_vm_t *vm, uint64_t allocation_id)
