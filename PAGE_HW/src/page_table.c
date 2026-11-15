@@ -237,11 +237,57 @@ sf_vm_result_t sf_vm_resolve(
 {
     // TODO: Resolve through the TLB and page table; handle a page fault and retry.
     // Follow vm.h for permission checks, retry limits, and statistics.
-    (void)vm;
-    (void)va;
-    (void)access;
-    (void)out_pa;
-    return SF_VM_INVALID_ADDRESS;
+    if(va >= SF_VA_LIMIT || va < SF_USER_VA_BASE){
+        return SF_VM_INVALID_ADDRESS;
+    }
+    uint64_t access_request= sf_access_permission(access);
+    if(access_request == 0){
+        return SF_VM_INVALID_ADDRESS;
+    }
+
+    sf_frame_t frame;
+    uint64_t permissions;
+    
+    sf_tlb_entry_t entry;
+    bool tlb_lookup = sf_tlb_lookup(&vm->tlb, va, &entry);
+
+    if(tlb_lookup == true){
+        vm->stats.tlb_hits++;
+        if((entry.permissions & access_request) == 0){
+            return SF_VM_PROTECTION_FAULT;
+        }
+
+        *out_pa = (sf_pa_t)entry.frame * SF_PAGE_SIZE + sf_va_page_offset(va);
+        return SF_VM_OK;
+    } else{
+        vm->stats.tlb_misses++;
+        sf_vm_result_t lookup_result = sf_vm_lookup_page(vm, va, &frame, &permissions);
+        if(lookup_result != SF_VM_OK && lookup_result != SF_VM_PAGE_FAULT){
+            return lookup_result;
+        } else if (lookup_result == SF_VM_PAGE_FAULT){
+            vm->stats.page_faults++;
+            sf_vm_result_t fault_result = sf_vm_handle_page_fault(vm, va, access);
+            
+            if(fault_result != SF_VM_OK){
+                return fault_result;
+            }
+        
+            lookup_result = sf_vm_lookup_page(vm, va, &frame, &permissions);
+
+            if(lookup_result != SF_VM_OK){
+                return lookup_result;
+            }
+        }
+    }
+    sf_tlb_insert(&vm->tlb, va, frame, permissions);
+
+    if((permissions & access_request) == 0){
+        return SF_VM_PROTECTION_FAULT;
+    }
+
+    *out_pa = (sf_pa_t)frame * SF_PAGE_SIZE + sf_va_page_offset(va);
+
+    return SF_VM_OK;
 }
 
 sf_vm_result_t sf_vm_protect_page(sf_vm_t *vm, sf_va_t va, uint64_t permissions)
