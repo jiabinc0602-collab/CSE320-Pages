@@ -160,7 +160,87 @@ sf_vm_result_t sf_vm_free(sf_vm_t *vm, uint64_t allocation_id)
 {
     // TODO: Free a reservation by ID, including resident data and empty tables.
     // Visit resident mappings without scanning every reserved virtual page.
-    (void)vm;
-    (void)allocation_id;
-    return SF_VM_INVALID_ADDRESS;
+    bool matching_region = false;
+    uint64_t region_idx;
+    for(size_t i = 0; i < vm->region_count; i++){
+        if(vm->regions[i].id == allocation_id){
+            matching_region = true;
+            region_idx = i;
+            break;
+        }
+    }
+    if(!matching_region){
+        return SF_VM_INVALID_ADDRESS;
+    }
+
+    // inspect mappings
+    sf_vm_region_t *region = &vm->regions[region_idx];
+
+    sf_va_t start = region->start;
+    sf_va_t end = start + (sf_va_t)region->pages * SF_PAGE_SIZE;
+
+    sf_va_t mapped_va;
+
+    bool seen_frames[SF_NUM_FRAME] = {false};
+
+    while(start < end){
+        sf_vm_result_t result = sf_vm_next_mapped_page(vm, start, end, &mapped_va);
+
+        // mapping check
+        if(result == SF_VM_PAGE_FAULT){
+            break;
+        } else if(result != SF_VM_OK){
+            return result;
+        }
+
+        sf_frame_t frame;
+        uint64_t permissions;
+        sf_vm_result_t page_result = sf_vm_lookup_page(vm, mapped_va, &frame, &permissions);
+        
+        if(page_result != SF_VM_OK){
+            return page_result;
+        }
+
+        if(seen_frames[frame] == true){
+            return SF_VM_INVALID_ADDRESS;
+        }
+        
+        seen_frames[frame] = true;
+
+        start = mapped_va + SF_PAGE_SIZE;
+    }
+
+    sf_va_t current = region->start;
+
+    while(current < end){
+        sf_vm_result_t result = sf_vm_next_mapped_page(vm, current, end, &mapped_va);
+
+        sf_frame_t frame;
+
+        if(result == SF_VM_PAGE_FAULT){
+            break;
+        } else if(result != SF_VM_OK){
+            return result;
+        }
+
+        sf_vm_result_t unmap_result = sf_vm_unmap_page(vm, mapped_va, &frame);
+        
+        if(unmap_result != SF_VM_OK){
+            return unmap_result;
+        }
+        sf_vm_result_t free_result = sf_frame_free(vm, frame);
+        
+        if(free_result != SF_VM_OK){
+            return free_result;
+        }
+
+        current = mapped_va + SF_PAGE_SIZE;
+    }
+     // sorting the region addresses
+    
+    for (size_t k = region_idx; k+1 < vm->region_count; k++) {
+        vm->regions[k] = vm->regions[k + 1];
+    }
+    vm->region_count--;
+    return SF_VM_OK;
 }
